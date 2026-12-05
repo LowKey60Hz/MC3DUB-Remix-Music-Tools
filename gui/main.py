@@ -11,6 +11,7 @@ import tempfile
 import wave
 import uuid
 from workspace_cleanup import cleanup_plan
+from hostfs_workspace import open_hostfs, inspect_hostfs, GUIDANCE
 from PySide6.QtCore import Qt, QProcess, QUrl, QThread, Signal, QTimer
 from music_library import export_library, import_library, inspect_duplicates
 from frontend_playlist import resolve_frontend_rsm, FrontendPlaylistError
@@ -24,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, 
 ROOT = Path(__file__).resolve().parent.parent
 SECTIONS = [
     ('Dashboard', 'Dashboard'),
-    ('ISO Extraction - Start Here', 'ISO Extraction'),
+    ('Open Workspace - Start Here', 'Open Workspace'),
     ('Remove Soundtracks', 'Remove Current Gameplay Soundtrack(s)'),
     ('Gameplay / Garage Music', 'Custom Gameplay and Garage Music'),
     ('Title Theme Soundtrack', 'Update Title Soundtrack'),
@@ -40,6 +41,7 @@ QFrame#sidebar { background: #1c1e23; border-right: 1px solid #30333a; }
 QFrame#panel { background: #202228; border: 1px solid #34373f; border-radius: 7px; }
 QPushButton { background: #292c33; border: 1px solid #444750; border-radius: 5px; padding: 9px 12px; text-align: left; }
 QPushButton:hover { border-color: #d94150; background: #343038; }
+QPushButton:checked { background: #452127; border-color: #f04455; }
 QPushButton:disabled { color: #858890; background: #24262b; border-color: #34363c; }
 QPushButton#navActive { background: #452127; border-left: 3px solid #f04455; color: white; }
 QPushButton#primary { background: #8d2834; border-color: #c53d4b; text-align: center; }
@@ -349,6 +351,9 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__()
         self.root = ROOT
+        self.project_root = ROOT
+        self.hostfs_folder = None
+        self.hostfs_label = None
         self.capacity_process = None
         self.capacity_pending = False
         self.setWindowTitle('Midnight Club 3: Dub Edition Music Tools')
@@ -413,7 +418,7 @@ class Window(QMainWindow):
         self.gameplay_preview_player.errorOccurred.connect(self.gameplay_preview_error)
         self.gameplay_preview_player.positionChanged.connect(self.gameplay_preview_position)
         self.gameplay_preview_player.durationChanged.connect(self.gameplay_preview_duration)
-        # Independent read-only preview for the Current Gameplay Tracks panel.
+        # Independent read-only preview for the Current Gameplay Soundtracks panel.
         self.custom_preview_temp = None
         self.custom_preview_process = None
         self.custom_preview_source = None
@@ -459,14 +464,14 @@ class Window(QMainWindow):
         sidebar = QFrame(); sidebar.setObjectName('sidebar'); sidebar.setFixedWidth(202)
         side = QVBoxLayout(sidebar); side.setContentsMargins(10, 17, 10, 12); side.setSpacing(5)
         name = QLabel('Music Tools'); name.setObjectName('accent'); side.addWidget(name)
-        subtitle = QLabel('v1.1'); subtitle.setObjectName('muted'); side.addWidget(subtitle)
+        subtitle = QLabel('v2.0'); subtitle.setObjectName('muted'); side.addWidget(subtitle)
         side.addSpacing(18)
         self.nav = []
         for i, (label, _) in enumerate(SECTIONS):
             if i == 8: side.addStretch(1)
             b = QPushButton(label); b.clicked.connect(lambda _, index=i: self.navigate(index))
             if i == 1:
-                b.setText('ISO Extraction -\nStart Here')
+                b.setText('Open Workspace -\nStart Here')
                 b.setMinimumHeight(48)
             if label == 'Lose/Win (Race Transition) Music':
                 b.setText('Lose/Win (Race\nTransition) Music')
@@ -503,7 +508,7 @@ class Window(QMainWindow):
         self.request_capacity_estimate()
 
     def log(self, message):
-        self.log_box.append(f'[{datetime.now():%H:%M:%S}] {message}')
+        self.log_box.append(f'[{datetime.now():%H:%M:%S}] {self.workspace_message(message)}')
 
     def panel(self, title):
         frame = QFrame(); frame.setObjectName('panel')
@@ -538,7 +543,7 @@ class Window(QMainWindow):
         self.dashboard_song_total = QLabel('—')
         self.dashboard_song_total.setStyleSheet('font-size: 32px; font-weight: 700; color: #ff6472;')
         cv.addWidget(self.dashboard_song_total)
-        self.dashboard_song_status = QLabel('Load an ISO workspace to see your soundtrack.', card)
+        self.dashboard_song_status = QLabel('Open a game workspace to see your soundtrack.', card)
         self.dashboard_song_status.hide()
         overview.addWidget(card, 1)
         card, cv = self.panel('Current Title Theme Soundtrack')
@@ -602,7 +607,7 @@ class Window(QMainWindow):
             self.dashboard_song_total.setText('—')
             for label in self.dashboard_genre_counts.values():
                 label.setText('—')
-            message = 'Load and verify an ISO workspace to see your soundtrack.'
+            message = 'Open a game workspace to see your soundtrack.'
             if self.profile_verified:
                 message = ('Soundtrack unavailable. See the Activity Log.' if self.dashboard_catalog_state == 'error'
                            else 'Updating soundtrack…')
@@ -635,6 +640,20 @@ class Window(QMainWindow):
             self.dashboard_title_theme.setToolTip(str(exc))
 
     def request_capacity_estimate(self):
+        if self.hostfs_folder:
+            self.capacity_pending = False
+            if self.capacity_process is not None:
+                self.capacity_process.setProperty('superseded', True)
+                self.capacity_process.kill()
+            if hasattr(self, 'workspace_capacity_status'):
+                self.workspace_capacity_status.hide()
+                self.workspace_capacity_bar.hide()
+                self.workspace_capacity_detail.hide()
+            return
+        if hasattr(self, 'workspace_capacity_status'):
+            self.workspace_capacity_status.show()
+            self.workspace_capacity_bar.show()
+            self.workspace_capacity_detail.show()
         self.capacity_pending = True
         if self.capacity_process is not None:
             self.capacity_process.setProperty('superseded', True)
@@ -649,6 +668,8 @@ class Window(QMainWindow):
             self.workspace_capacity_detail.setText('Processed workspace only. Staged audio is excluded. Final build validation is still required.')
 
     def capacity_tick(self):
+        if self.hostfs_folder:
+            return
         busy = any(getattr(self, name, False) for name in (
             'extraction_busy', 'build_busy', 'custom_busy', 'title_busy',
             'race_busy', 'loading_busy', 'soundtrack_busy'))
@@ -728,8 +749,25 @@ class Window(QMainWindow):
 
     def extraction_page(self):
         page = QWidget(); v = QVBoxLayout(page); v.setContentsMargins(0,0,0,0); v.setSpacing(13)
-        title = QLabel('ISO Extraction'); title.setObjectName('heading'); v.addWidget(title)
+        title = QLabel('Open Workspace'); title.setObjectName('heading'); v.addWidget(title)
+        row = QHBoxLayout()
+        self.iso_workspace_button = QPushButton('Open ISO Workspace')
+        self.hostfs_workspace_button = QPushButton('Open HostFS Workspace')
+        for button in (self.iso_workspace_button, self.hostfs_workspace_button):
+            button.setCheckable(True); row.addWidget(button)
+        self.iso_workspace_button.clicked.connect(lambda: self.choose_workspace_mode('iso'))
+        self.hostfs_workspace_button.clicked.connect(lambda: self.choose_workspace_mode('hostfs'))
+        v.addLayout(row)
+        card, cv = self.panel('HostFS Game Folder')
+        self.hostfs_workspace_card = card
+        hint = QLabel('Open an unpacked HostFS game folder. Music changes apply directly to the game folder. Recommend staying in the MC3 Main Menu for any non-title screen music updates.')
+        hint.setWordWrap(True); cv.addWidget(hint)
+        row = QHBoxLayout()
+        self.hostfs_select_button = QPushButton('Open HostFS Folder…')
+        self.hostfs_select_button.clicked.connect(self.select_hostfs); row.addWidget(self.hostfs_select_button)
+        cv.addLayout(row); v.addWidget(card)
         card, cv = self.panel('Select Original ISO')
+        self.iso_source_card = card
         hint = QLabel('Select a supported Retail USA or VIP Expansion ISO. Your source ISO will not be modified.')
         hint.setWordWrap(True); hint.setObjectName('muted'); cv.addWidget(hint)
         row = QHBoxLayout()
@@ -739,6 +777,7 @@ class Window(QMainWindow):
         self.browse_iso.clicked.connect(self.select_iso); row.addWidget(self.browse_iso)
         cv.addLayout(row); v.addWidget(card)
         card, cv = self.panel('Extraction')
+        self.iso_extraction_card = card
         self.extraction_status = QLabel('Select an ISO to begin.'); self.extraction_status.setObjectName('muted'); cv.addWidget(self.extraction_status)
         self.extraction_progress = QProgressBar(); self.extraction_progress.setRange(0, 5)
         self.extraction_progress.setValue(0); self.extraction_progress.setTextVisible(True); cv.addWidget(self.extraction_progress)
@@ -749,10 +788,30 @@ class Window(QMainWindow):
         note = QLabel('If a workspace is already loaded, you can restart from a fresh ISO.\n'
                       'After the new ISO passes preflight, the current STREAMS, ASSETS, ISO_FILES and support_logs folders are cleared.')
         note.setObjectName('muted'); note.setWordWrap(True); v.addWidget(note)
+        self.iso_workspace_note = note
+        self.show_workspace_mode(None)
         v.addStretch(1)
         return page
 
+    def show_workspace_mode(self, mode):
+        self.iso_workspace_button.setChecked(mode == 'iso')
+        self.hostfs_workspace_button.setChecked(mode == 'hostfs')
+        self.hostfs_workspace_card.setVisible(mode == 'hostfs')
+        for widget in (self.iso_source_card, self.iso_extraction_card, self.iso_workspace_note):
+            widget.setVisible(mode == 'iso')
+
+    def choose_workspace_mode(self, mode):
+        if self.workspace_switch_busy():
+            self.show_workspace_mode('hostfs' if self.hostfs_folder else 'iso')
+            QMessageBox.information(self, 'Operation in progress', 'Wait for the current operation to finish before changing workspaces.')
+            return
+        if mode == 'iso' and self.hostfs_folder:
+            self.use_iso_workspace()
+        self.show_workspace_mode(mode)
+
     def select_iso(self):
+        if self.hostfs_folder:
+            return
         if self.extraction_operation_running():
             QMessageBox.information(self, 'Operation in progress', 'Wait for the current operation to finish before selecting another ISO.')
             return
@@ -778,6 +837,8 @@ class Window(QMainWindow):
                 or bool(self.validator and self.validator.state() != QProcess.NotRunning))
 
     def confirm_workspace_restart(self, candidate):
+        if self.hostfs_folder:
+            return False
         try:
             targets = cleanup_plan(self.root, candidate)
         except (ValueError, OSError) as error:
@@ -836,6 +897,8 @@ class Window(QMainWindow):
         self.refresh_workspace()
 
     def begin_extraction(self):
+        if self.hostfs_folder:
+            return
         if self.extraction_operation_running():
             QMessageBox.information(self, 'Operation in progress', 'Wait for the current operation to finish before extracting an ISO.')
             return
@@ -1319,6 +1382,8 @@ class Window(QMainWindow):
         self.start_soundtrack_process(Path(__file__).with_name('soundtrack_catalog.py'), [], 'catalog')
 
     def preview_soundtrack(self, scope):
+        if not self.hostfs_edit_ready():
+            return
         if not self.soundtrack_ready():
             QMessageBox.warning(self, 'Workspace not ready', 'A verified extracted workspace is required.')
             return
@@ -1394,8 +1459,9 @@ class Window(QMainWindow):
             self.soundtrack_state.setText('Preview completed. No files changed.')
             reply = QMessageBox.warning(self, 'Confirm soundtrack removal',
                 'Preview succeeded for ' + target + '.\n\n'
-                'Applying may DELETE RSM audio and MODIFY playlists and metadata.\n\n'
-                'Apply these changes?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                'Applying may DELETE RSM audio and MODIFY playlists and metadata.'
+                + self.hostfs_confirmation_notice('gameplay') + '\n\nApply these changes?',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if reply == QMessageBox.Yes:
                 self.log('Confirmed soundtrack removal: ' + target)
                 self.soundtrack_state.setText('Applying changes: ' + target)
@@ -1412,8 +1478,8 @@ class Window(QMainWindow):
             if self.soundtrack_ready():
                 self.load_soundtrack()
                 QMessageBox.information(self, 'Soundtrack updated',
-                    'Removal completed. The soundtrack list is refreshing automatically.\n'
-                    'Build ISO when ready.')
+                    'Removal completed. The soundtrack list is refreshing automatically.\n' +
+                    self.workspace_message('Build ISO when ready.'))
             else:
                 self.song_status.setText('Automatic refresh unavailable; check the workspace and refresh manually.')
                 self.log('WARNING: Removal succeeded, but the catalog could not be refreshed automatically.')
@@ -1439,7 +1505,7 @@ class Window(QMainWindow):
 
         columns = QHBoxLayout()
         columns.setSpacing(12)
-        current_card, current_cv = self.panel('Current Gameplay Tracks')
+        current_card, current_cv = self.panel('Current Gameplay Soundtracks')
         self.custom_current_table = QTableWidget(0, 2)
         apply_soundtrack_selection_theme(self.custom_current_table)
         self.custom_current_table.setHorizontalHeaderLabels(['Artist - Song', 'Genre'])
@@ -1894,9 +1960,11 @@ class Window(QMainWindow):
             self.log('Staged songs need correction:\n'+message)
             QMessageBox.warning(self, 'Staged songs need correction', message)
             return
+        if not self.hostfs_edit_ready():
+            return
         if not self.profile_verified:
             QMessageBox.warning(self,'Profile not verified','Wait for automatic SHA-256 verification.'); return
-        if not all((self.root/name).is_dir() for name in ('ASSETS','STREAMS','ISO_FILES')):
+        if not all((self.root/name).is_dir() for name in (('ASSETS','STREAMS') if self.hostfs_folder else ('ASSETS','STREAMS','ISO_FILES'))):
             QMessageBox.warning(self,'Workspace incomplete','Extract and validate the ISO before processing music.'); return
         tools = self.root/'supporting_tools'
         scripts = ['add_gameplay_songs.py','register_song_playlists.py','register_song_metadata.py']
@@ -1913,7 +1981,7 @@ class Window(QMainWindow):
         reply = QMessageBox.warning(self,'Confirm custom music processing',
             'The existing gameplay engine will run three stages in order:\n'
             '1. Convert gameplay music\n2. Register playlists\n3. Register metadata\n\n'
-            +summary+'\n\nContinue?',
+            +summary+self.hostfs_confirmation_notice('gameplay')+'\n\nContinue?',
             QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
         if reply != QMessageBox.Yes: return
         self.custom_steps = list(zip(['Convert gameplay music','Register playlists','Register metadata'],scripts))
@@ -1926,7 +1994,7 @@ class Window(QMainWindow):
         if not self.custom_busy: return
         if self.custom_index == len(self.custom_steps):
             self.custom_busy = False; self.custom_run.setEnabled(True)
-            self.custom_state.setText('Processing completed. Build ISO when ready.')
+            self.custom_state.setText(self.workspace_message('Processing completed. Build ISO when ready.'))
             self.log('SUCCESS: All three gameplay music processing stages completed.')
             # Refresh the shared catalog only after all processing stages succeed.
             # Its completion handler updates both gameplay soundtrack tables.
@@ -1935,7 +2003,7 @@ class Window(QMainWindow):
                 self.load_soundtrack()
             else:
                 self.log('WARNING: Automatic soundtrack refresh unavailable; use Refresh Soundtrack when ready.')
-            QMessageBox.information(self,'Custom music complete','Processing completed successfully. Build ISO when ready.')
+            QMessageBox.information(self,'Custom music complete',self.workspace_message('Processing completed successfully. Build ISO when ready.'))
             return
         label,filename = self.custom_steps[self.custom_index]
         self.custom_stage_output = ''
@@ -2215,10 +2283,12 @@ class Window(QMainWindow):
         self.title_refresh()
 
     def title_begin(self):
+        if not self.hostfs_edit_ready():
+            return
         if any((self.title_busy,self.custom_busy,self.build_busy,self.extraction_busy,self.race_busy,self.soundtrack_busy,self.loading_busy)): return
         if not self.profile_verified:
             QMessageBox.warning(self,'Profile not verified','Wait for automatic SHA-256 verification.'); return
-        if not all((self.root/name).is_dir() for name in ('ASSETS','STREAMS','ISO_FILES')):
+        if not all((self.root/name).is_dir() for name in (('ASSETS','STREAMS') if self.hostfs_folder else ('ASSETS','STREAMS','ISO_FILES'))):
             QMessageBox.warning(self,'Workspace incomplete','Extract and validate the ISO before processing title music.'); return
         files = self.title_sources()
         if len(files) != 1:
@@ -2227,7 +2297,7 @@ class Window(QMainWindow):
         if not script.is_file():
             QMessageBox.warning(self,'Missing utility',str(script)); return
         if QMessageBox.question(self,'Confirm title music update',
-            f'Update the title theme using {files[0].name}?',
+            f'Update the title theme using {files[0].name}?'+self.hostfs_confirmation_notice('title'),
             QMessageBox.Yes|QMessageBox.No,QMessageBox.No) != QMessageBox.Yes: return
         self.title_busy = True; self.title_run.setEnabled(False)
         self.title_progress.setValue(0); self.title_state.setText('Updating title theme…')
@@ -2254,11 +2324,11 @@ class Window(QMainWindow):
         self.title_busy = False; self.title_run.setEnabled(True)
         if status == QProcess.NormalExit and code == 0:
             self.title_progress.setValue(1)
-            self.title_state.setText('Title music updated. Build ISO when ready.')
+            self.title_state.setText(self.workspace_message('Title music updated. Build ISO when ready.', 'Enter Main Menu when ready.'))
             self.title_preview_use_playlist()
             self.update_dashboard_metrics()
             self.log('SUCCESS: Title music updated independently.')
-            QMessageBox.information(self,'Title music updated','Title music updated. Build ISO when ready.')
+            QMessageBox.information(self,'Title music updated',self.workspace_message('Title music updated. Build ISO when ready.', 'Enter Main Menu when ready.'))
         else:
             self.title_state.setText('Title music processing failed — see Activity Log.')
             self.log(f'TITLE MUSIC FAILED: exit code {code}')
@@ -2602,6 +2672,8 @@ class Window(QMainWindow):
         self.race_refresh()
 
     def race_apply(self, mode):
+        if not self.hostfs_edit_ready():
+            return
         if any((self.race_busy, self.build_busy, self.extraction_busy, self.soundtrack_busy,
                 self.custom_busy, self.title_busy, self.loading_busy)): return
         if not self.profile_verified:
@@ -2615,7 +2687,8 @@ class Window(QMainWindow):
             QMessageBox.information(self,'No source music','Add MP3/WAV files to the Win or Lose staging folders first.'); return
         description=f'Mode: {mode.upper()}\nWin: {len(staged["Win"])} source file(s)\nLose: {len(staged["Lose"])} source file(s)'
         if QMessageBox.warning(self,'Confirm Win/Lose changes',description+'\n\n'
-            'The existing engine will update RSM audio and race playlists.\n\nProceed?',
+            'The existing engine will update RSM audio and race playlists.'
+            +self.hostfs_confirmation_notice('race')+'\n\nProceed?',
             QMessageBox.Yes|QMessageBox.No,QMessageBox.No) != QMessageBox.Yes: return
         self.race_busy=True; self.race_prompt_answered=False; self.race_prompt_tail=''
         self.race_active_mode = mode
@@ -2641,6 +2714,8 @@ class Window(QMainWindow):
         self.race_remove_current(kind)
 
     def race_remove_current(self, kind):
+        if not self.hostfs_edit_ready():
+            return
         if any((self.race_busy, self.build_busy, self.extraction_busy, self.soundtrack_busy,
                 self.custom_busy, self.title_busy, self.loading_busy)):
             return
@@ -2725,9 +2800,9 @@ class Window(QMainWindow):
             self.log('Win/Lose processing completed: no changes were needed.')
             QMessageBox.information(self, 'No changes needed', message+'\nNo game files were changed.')
         elif success:
-            self.race_state.setText('Win/Lose music updated. Build ISO when ready.')
+            self.race_state.setText(self.workspace_message('Win/Lose music updated. Build ISO when ready.', 'Enter a race when ready.'))
             self.log('Win/Lose music operation completed successfully.')
-            QMessageBox.information(self,'Win/Lose music updated','Processing completed. Build ISO when ready.')
+            QMessageBox.information(self,'Win/Lose music updated',self.workspace_message('Processing completed. Build ISO when ready.', 'Enter a race when ready.'))
         else:
             self.race_state.setText('Win/Lose processing did not complete; review Activity Log.')
             self.log(f'Win/Lose processing failed or stopped (exit code {code}).')
@@ -2736,7 +2811,7 @@ class Window(QMainWindow):
         if success and no_changes:
             self.race_state.setText(message)
         elif success:
-            self.race_state.setText('Win/Lose music updated. Build ISO when ready.')
+            self.race_state.setText(self.workspace_message('Win/Lose music updated. Build ISO when ready.', 'Enter a race when ready.'))
         else:
             self.race_state.setText('Win/Lose processing did not complete; review Activity Log.')
 
@@ -3028,6 +3103,8 @@ class Window(QMainWindow):
              'Evenly Distributed: fills all 18 slots, distributing them as evenly as possible among the staged tracks.'))
 
     def loading_begin(self):
+        if not self.hostfs_edit_ready():
+            return
         if any((self.loading_busy, self.build_busy, self.extraction_busy, self.soundtrack_busy,
                 self.race_busy, self.custom_busy, self.title_busy)): return
         if not self.profile_verified:
@@ -3107,8 +3184,8 @@ class Window(QMainWindow):
             except OSError: pass
             self.loading_config_path = None
         if status == QProcess.NormalExit and code == 0:
-            self.loading_state.setText('Loading-screen slots updated. Build ISO when ready.')
-            QMessageBox.information(self, 'Loading-screen music updated', 'Slot replacements completed. Build ISO when ready.')
+            self.loading_state.setText(self.workspace_message('Loading-screen slots updated. Build ISO when ready.', ''))
+            QMessageBox.information(self, 'Loading-screen music updated', self.workspace_message('Slot replacements completed. Build ISO when ready.', ''))
         else:
             self.loading_state.setText('Loading-screen processing stopped; review Activity Log.')
             message = 'Loading-screen processing stopped. Review the Activity Log for details.'
@@ -3162,6 +3239,15 @@ class Window(QMainWindow):
         return self.read_metadata(self.root / 'ISO_FILES' / 'MC3_SOURCE_CLASS.txt') == 'VERIFIED_VIP_V11A_REFERENCE'
 
     def update_build_controls(self):
+        self.nav[7].setVisible(not bool(self.hostfs_folder))
+        self.nav[7].setEnabled(not self.hostfs_folder and not self.library_busy)
+        if self.hostfs_folder:
+            self.build_button.setEnabled(False)
+            self.build_profile_label.setText('Game profile: ' + self.hostfs_label)
+            self.build_output_label.setText('HostFS folder: ' + str(self.hostfs_folder))
+            self.build_state.setText('HostFS changes apply directly. No ISO build is needed.')
+            self.build_capacity_label.setText('ISO capacity checks do not apply to HostFS.')
+            return
         profile, source = self.build_profile_info()
         vip_v11a = self.vip_v11a_workspace()
         vip_v10_expanded = profile == 'vip' and self.read_metadata(self.root/'ISO_FILES'/'MC3_SOURCE_CLASS.txt') == 'VERIFIED_VIP_REFERENCE'
@@ -3178,6 +3264,8 @@ class Window(QMainWindow):
             self.build_state.setText('Ready to compile, check capacity and build.' if ready else 'Waiting for verified extracted workspace.')
 
     def begin_build(self):
+        if self.hostfs_folder:
+            return
         if self.build_busy or not self.profile_verified:
             return
         if any(getattr(self, name, False) for name in ('extraction_busy','soundtrack_busy','race_busy','custom_busy','title_busy','loading_busy')):
@@ -3420,7 +3508,7 @@ class Window(QMainWindow):
                       'Exports preserve renamed filenames and categories for gameplay, Garage Shop, '
                       'title theme, Win/Lose, and loading music, plus loading-slot selections.\n\n'
                       'Import restores the staged library from an exported music library ZIP file. Apply the music through the existing menus '
-                      'after loading an ISO.')
+                      'after opening an ISO or HostFS workspace.')
         info.setWordWrap(True); body.addWidget(info)
         row = QHBoxLayout()
         export = QPushButton('Export Music Library…'); export.setObjectName('primary')
@@ -3459,7 +3547,7 @@ class Window(QMainWindow):
             QMessageBox.information(self, 'Operation in progress', 'Wait for the current operation to finish.'); return
         if action == 'export':
             filename, _ = QFileDialog.getSaveFileName(self, 'Export Music Library',
-                str(self.root/'MC3_Custom_Music_Library.zip'), 'Music Library (*.zip)')
+                str(self.project_root/'MC3_Custom_Music_Library.zip'), 'Music Library (*.zip)')
             if filename and not filename.lower().endswith('.zip'):
                 filename += '.zip'
                 if Path(filename).exists() and QMessageBox.question(self, 'Replace export',
@@ -3467,7 +3555,7 @@ class Window(QMainWindow):
                     QMessageBox.No) != QMessageBox.Yes:
                     return
         else:
-            filename, _ = QFileDialog.getOpenFileName(self, 'Import Music Library', str(self.root), 'Music Library (*.zip)')
+            filename, _ = QFileDialog.getOpenFileName(self, 'Import Music Library', str(self.project_root), 'Music Library (*.zip)')
         if not filename:
             return
         if action == 'import' and QMessageBox.question(self, 'Import Music Library',
@@ -3503,7 +3591,7 @@ class Window(QMainWindow):
         self.library_progress.setRange(0, 0)
         self.library_status.setText(('Exporting' if action == 'export' else 'Importing')+' music library…')
         self.log('Music library '+action+' started: '+filename)
-        worker = MusicLibraryWorker(action, self.root, Path(filename), state, False, self,
+        worker = MusicLibraryWorker(action, self.project_root if self.hostfs_folder else self.root, Path(filename), state, False, self,
                                     decisions=decisions, clear=self.library_clear_after_export.isChecked())
         self.library_worker = worker
         worker.progress.connect(lambda done, total: self.library_status.setText(f'Processing music: {done}/{total} files'))
@@ -3516,6 +3604,7 @@ class Window(QMainWindow):
     def music_library_unlock(self):
         self.library_busy = False; self.stack.setEnabled(True)
         for button in self.nav: button.setEnabled(True)
+        self.update_build_controls()
         self.library_progress.setRange(0, 100)
 
     def music_library_finished(self, action, result):
@@ -3565,7 +3654,7 @@ class Window(QMainWindow):
                 combo.setCurrentIndex(index)
             message = (f'Imported {result["imported"]} file(s). '
                        f'{result["identical"]} identical; {result["skipped"]} conflicting file(s) kept.\n'
-                       'Your library is staged. Use the music menus to apply it to an extracted ISO.')
+                       'Your library is staged. Use the music menus to apply it to your game workspace.')
         self.library_status.setText(message); self.log(message)
         QMessageBox.information(self, 'Music library '+('exported' if action == 'export' else 'imported'), message)
 
@@ -3613,6 +3702,8 @@ class Window(QMainWindow):
         return scroll
 
     def navigate(self, index):
+        if index == 7 and self.hostfs_folder:
+            return
         if self.stack.currentIndex() == 2 and index != 2:
             self.gameplay_preview_stop()
         if self.stack.currentIndex() == 3 and index != 3:
@@ -3642,6 +3733,80 @@ class Window(QMainWindow):
         visible = not self.log_box.isVisible(); self.log_box.setVisible(visible)
         button.setText('Hide log' if visible else 'Show log')
 
+    def hostfs_confirmation_notice(self, operation):
+        if not self.hostfs_folder:
+            return ''
+        notices = {
+            'gameplay': 'If playing live, please exit to the Main Menu',
+            'race': 'If playing live, please exit to Free Roam, Main Menu, or Garage Shop',
+            'title': 'If playing live, please remain in Free Roam, Race, or Garage Shop',
+        }
+        return '\n\n' + notices[operation]
+
+    def workspace_message(self, text, hostfs_next='Re-enter free roam when finished.'):
+        if self.hostfs_folder:
+            return text.replace('Build ISO when ready.', ('Changes applied. ' + hostfs_next).rstrip())
+        return text
+
+    def hostfs_edit_ready(self):
+        if not self.hostfs_folder:
+            return True
+        try:
+            root, folder, label = open_hostfs(self.hostfs_folder, self.project_root)
+            if root != self.root or label != self.hostfs_label:
+                raise ValueError('The HostFS game version changed. Reopen the HostFS folder before editing.')
+            return True
+        except (OSError, ValueError) as exc:
+            self.profile_verified = False
+            self.set_soundtrack_buttons()
+            QMessageBox.warning(self, 'HostFS workspace unavailable', str(exc))
+            return False
+
+    def workspace_switch_busy(self):
+        return self.library_busy or self.extraction_operation_running()
+
+    def activate_workspace(self):
+        self.stop_workspace_previews()
+        self.iso_path = None
+        self.workspace_reset_authorization = None
+        self.run_extraction.setEnabled(False)
+        self.browse_iso.setEnabled(not bool(self.hostfs_folder))
+        self.show_workspace_mode('hostfs' if self.hostfs_folder else 'iso')
+        self.reset_workspace_views()
+        self.refresh_workspace()
+        self.custom_refresh(); self.race_refresh(); self.title_refresh(); self.loading_refresh()
+        self.title_preview_source = None; self.title_preview_manual = False
+        self.title_preview_original()
+        self.start_auto_validation()
+
+    def select_hostfs(self):
+        if self.workspace_switch_busy():
+            QMessageBox.information(self, 'Operation in progress', 'Wait for the current operation to finish before changing workspaces.')
+            return
+        folder = QFileDialog.getExistingDirectory(self, 'Select HostFS Game Folder', str(self.hostfs_folder or self.project_root.parent))
+        if not folder:
+            return
+        try:
+            root, folder, label = open_hostfs(folder, self.project_root)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, 'Cannot open HostFS folder', str(exc))
+            return
+        self.stop_workspace_previews()
+        self.root = root; self.hostfs_folder = folder; self.hostfs_label = label
+        self.activate_workspace()
+        self.log('HostFS workspace opened: ' + str(folder))
+        self.log(GUIDANCE)
+
+    def use_iso_workspace(self):
+        if self.workspace_switch_busy():
+            QMessageBox.information(self, 'Operation in progress', 'Wait for the current operation to finish before changing workspaces.')
+            return
+        self.stop_workspace_previews()
+        self.hostfs_folder = None; self.hostfs_label = None
+        self.root = self.project_root
+        self.activate_workspace()
+        self.log('ISO workspace selected: ' + str(self.root))
+
     def select_root(self):
         folder = QFileDialog.getExistingDirectory(self, 'Select MC3 project root', str(self.root))
         if not folder: return
@@ -3655,6 +3820,11 @@ class Window(QMainWindow):
         self.title_preview_stop()
         self.title_preview_source = None
         self.title_preview_manual = False
+        self.project_root = candidate
+        self.hostfs_folder = None; self.hostfs_label = None
+        self.browse_iso.setEnabled(True)
+        self.run_extraction.setEnabled(False)
+        self.iso_path = None
         self.root = candidate
         self.workspace_reset_authorization = None
         self.profile_verified = False
@@ -3687,6 +3857,22 @@ class Window(QMainWindow):
         self.update_dashboard_metrics()
         self.build_capacity_label.setText('Capacity: checked for the selected ISO version after compilation.')
         self.set_soundtrack_buttons()
+        if self.hostfs_folder:
+            try:
+                folder, label, digest = inspect_hostfs(self.hostfs_folder)
+                if label != self.hostfs_label:
+                    raise ValueError('The HostFS version changed. Reopen the HostFS folder before editing.')
+                self.profile_verified = True
+                self.profile.setText('Game profile: ' + label)
+                self.source.setText('HostFS folder:\n' + str(folder))
+                self.status.setText('HostFS workspace ready')
+            except (OSError, ValueError) as exc:
+                self.source.setText('HostFS folder:\n' + str(self.hostfs_folder))
+                self.status.setText('HostFS workspace unavailable: ' + str(exc))
+                self.log(str(exc))
+            self.set_soundtrack_buttons(); self.update_dashboard_metrics()
+            self.update_build_controls(); self.request_capacity_estimate()
+            return
         workspace = self.root / 'ISO_FILES'
         profile = self.read_metadata(workspace / 'MC3_PROFILE.txt')
         kind = self.read_metadata(workspace / 'MC3_SOURCE_CLASS.txt')
@@ -3721,6 +3907,10 @@ class Window(QMainWindow):
         self.update_build_controls()
 
     def start_auto_validation(self):
+        if self.hostfs_folder:
+            if self.profile_verified and not self.soundtrack_songs and self.soundtrack_ready():
+                self.load_soundtrack()
+            return
         """Verify recorded ISO hash using the original read-only profile utility."""
         if self.extraction_busy or self.soundtrack_busy or self.build_busy or self.race_busy or self.custom_busy or self.title_busy or (self.validator and self.validator.state() != QProcess.NotRunning):
             return
@@ -3734,6 +3924,9 @@ class Window(QMainWindow):
         self.validate_profile()
 
     def validate_profile(self):
+        if self.hostfs_folder:
+            self.refresh_and_validate()
+            return
         script = self.root / 'supporting_tools' / 'MC3_Profile_108S.py'
         workspace = self.root / 'ISO_FILES'
         if not script.is_file() or not workspace.is_dir():

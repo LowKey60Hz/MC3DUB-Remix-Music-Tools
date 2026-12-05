@@ -1,4 +1,5 @@
 # Byte-compiled / optimized / DLL files
+.hostfs_workspaces/
 __pycache__/
 *.py[codz]
 *$py.class
