@@ -1,4 +1,4 @@
-# MC3 Ultimate Music Tools v2.0
+# MC3 Music Tools v2.0
 
 Add your own MP3 or WAV music to Midnight Club 3: DUB Edition Remix using an ISO workspace or an unpacked HostFS game folder in PCSX2. Customize gameplay, Garage Shop, the title screen, race transitions, and loading screens.
 

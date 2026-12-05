@@ -1,6 +1,6 @@
 # Credits and third-party notices
 
-MC3 Ultimate Music Tools is owned and maintained by **LowKey60Hz**. This attribution applies to original application code, the GUI, and project-specific integrations, not to third-party components or game/music content. It does not replace third-party licenses or assign a new license to their code.
+MC3 Music Tools is owned and maintained by **LowKey60Hz**. This attribution applies to original application code, the GUI, and project-specific integrations, not to third-party components or game/music content. It does not replace third-party licenses or assign a new license to their code.
 
 > I just wanted to play MC3 with my own tunes :) — LowKey60Hz
 

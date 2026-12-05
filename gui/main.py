@@ -1,4 +1,4 @@
-"""MC3 Ultimate Music Tools — music workflows and verified Retail/VIP ISO building."""
+"""MC3 Music Tools — music workflows and verified Retail/VIP ISO building."""
 import sys
 import json
 from datetime import datetime
@@ -3668,7 +3668,7 @@ class Window(QMainWindow):
         page = QWidget(); layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(13)
         heading = QLabel('About'); heading.setObjectName('heading'); layout.addWidget(heading)
-        card, body = self.panel('MC3 Ultimate Music Tools')
+        card, body = self.panel('MC3 Music Tools')
         owner = QLabel('Author: LowKey60Hz')
         owner.setStyleSheet('font-size: 16px; font-weight: 600;'); body.addWidget(owner)
         quote = QLabel('“I just wanted to paly my own music in the game...” — LowKey60Hz')

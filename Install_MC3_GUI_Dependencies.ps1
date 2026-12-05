@@ -1,4 +1,4 @@
-# MC3 Ultimate Music Tools - Windows setup (PowerShell 5.1+)
+# MC3 Music Tools - Windows setup (PowerShell 5.1+)
 # Run from any location; the project root is the folder containing this script.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -27,7 +27,7 @@ function Find-Python312 {
     return $null
 }
 
-Write-Host '=== MC3 Ultimate Music Tools - Windows Setup ===' -ForegroundColor Cyan
+Write-Host '=== MC3 Music Tools - Windows Setup ===' -ForegroundColor Cyan
 if (-not (Test-Path -LiteralPath (Join-Path $root 'gui\main.py'))) {
     Fail 'Cannot find gui\main.py. Put this installer in the project root (next to gui and supporting_tools).'
 }
