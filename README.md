@@ -9,16 +9,38 @@ Add your own MP3 or WAV music to Midnight Club 3: DUB Edition Remix using an ISO
 - Your own supported ISO (**Retail USA**, **VIP v1.0-C**, or **VIP v1.1-A**) or a tested HostFS folder (**base game**, **VIP v1.1-A**, or **VIP v2.0-A**). ISO workflows need enough disk space for extraction and rebuilding.
 - [PCSX2](https://pcsx2.net/) to play your ISO or HostFS game.
 
-## Setup
+## Setup Instructions
 
-1. Select **Code → Download ZIP** on GitHub and extract it to a short, writable path such as `C:\MC3Tools`.
-2. Open PowerShell in the extracted project folder and run the setup command below. If `winget` is unavailable, install [Python 3.12](https://www.python.org/downloads/) manually, then reopen PowerShell and rerun setup.
+**Run setup once.** Afterward, use **Launch.bat** to open the tools.
+
+1. Select **Code → Download ZIP** on GitHub.
+2. Right-click the downloaded ZIP → **Extract All**. Place the extracted project folder wherever you prefer.
+
+   **NOTE:** Windows File Explorer can hit a 260 file-path-character-limit error for step 4. Rename the project folder or move to a shorter location such as `C:\MC3Tools` if needed.
+
+3. Open **PowerShell** and go to the folder containing `Install_MC3_GUI_Dependencies.ps1`:
+
+   ```powershell
+   cd "[path of project folder]"
+   ```
+
+   Replace the bracketed text with your folder path, for example `cd "C:\MC3Tools"`.
+
+4. Run:
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Install_MC3_GUI_Dependencies.ps1"
    ```
-3. After **Setup complete**, double-click **Launch.bat**. Use the same launcher for future sessions.
-4. Open **Open Workspace - Start Here**. Choose **Open ISO Workspace** to browse your base ISO and run extraction, apply music, then use **Build ISO**. For HostFS, choose **Open HostFS Workspace**, then **Open HostFS Folder…** and choose the game folder containing `ASSETS` and `SLUS-21355.ELF`.
+
+   Wait for **Setup complete**. If `winget` is unavailable, install [Python 3.12](https://www.python.org/downloads/) manually, reopen PowerShell, and rerun setup.
+
+5. Double-click **Launch.bat**.
+
+   **NOTE:** If the downloaded file is blocked, right-click it → **Properties → General → Unblock → Apply → OK**, then try again. If **Unblock** is absent, skip this step.
+
+6. Open **Open Workspace - Start Here**. Choose **Open ISO Workspace** to extract an ISO, apply music, then **Build ISO**. For HostFS, choose **Open HostFS Workspace → Open HostFS Folder…** and select the folder containing `ASSETS` and `SLUS-21355.ELF`.
+
+   **NOTE:** The source ISO is not modified. HostFS changes are applied directly to the selected HostFS folder. Make a backup copy before editing, as the tools may not be able to restore the original soundtracks.
 
 ## GUI quick reference
 
@@ -32,15 +54,3 @@ Add your own MP3 or WAV music to Midnight Club 3: DUB Edition Remix using an ISO
 - **Build ISO** — Rebuild the game archives and create a modified ISO for PCSX2. Disabled for HostFS, where music edits apply directly.
 - **Export/Import Music** — Save or restore your staged music and loading-slot selections as a ZIP.
 - **About** — View information about the tools.
-
-## HostFS workflow
-
-Return to the main menu before making music changes, then re-enter free roam when finished.
-
-The same gameplay/Garage Shop, title, Win/Lose, loading, removal, and preview menus work with HostFS. The dashboard reads the selected game folder. No ISO extraction or build is needed, and the tools do not change the ELF. Staged music and export/import remain in the tools project’s `Custom Music` and `Loading Music` folders, shared between workspace modes.
-
-Opening HostFS checks the ELF against the three tested versions and checks the required music folders and files. Unsupported executables or incomplete folders are rejected. To switch game versions, stop PCSX2, install the matching expansion assets and ELF according to its instructions, and reopen the HostFS folder in the tools.
-
-HostFS adapters and per-game processing history are kept in the ignored `.hostfs_workspaces` directory. Windows directory junctions map the existing engines to the game’s loose files; there is no second copy to compile or synchronize. This directory is separate from ISO extraction cleanup. If a file is locked by PCSX2, the operation can fail; follow the Activity Log before retrying.
-
-Validation: `python -m unittest discover -s gui/tests -v` exercises the HostFS adapter, workspace switching, ISO-operation guards, playlist processing, and staged-library export/import using disposable fixtures. Run on Windows outside a sandbox that blocks junction creation.
