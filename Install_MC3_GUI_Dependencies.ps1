@@ -11,18 +11,34 @@ function Run-Checked([string]$exe, [string[]]$arguments) {
     & $exe @arguments
     if ($LASTEXITCODE -ne 0) { Fail "Command failed (exit $LASTEXITCODE): $exe $($arguments -join ' ')" }
 }
+function Test-Python312([string]$exe, [string[]]$prefixArgs = @()) {
+    # A missing runtime is an expected probe failure, not a setup failure.
+    # Windows PowerShell 5.1 can turn native stderr into NativeCommandError
+    # under Stop, even with 2>$null. Relax only this probe and check its exit.
+    $probePreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $exe @prefixArgs -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3,12) else 1)' >$null 2>$null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $probePreference
+    }
+}
 function Find-Python312 {
     $py = Get-Command py -ErrorAction SilentlyContinue
     if ($py) {
-        & $py.Source -3.12 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3,12) else 1)' 2>$null
-        if ($LASTEXITCODE -eq 0) { return @{ exe=$py.Source; args=@('-3.12') } }
+        if (Test-Python312 $py.Source @('-3.12')) { return @{ exe=$py.Source; args=@('-3.12') } }
     }
     $candidates = @(
         (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'),
         (Join-Path $env:ProgramFiles 'Python312\python.exe')
     )
     foreach ($p in $candidates) {
-        if (Test-Path -LiteralPath $p) { return @{ exe=$p; args=@() } }
+        if ((Test-Path -LiteralPath $p -PathType Leaf) -and (Test-Python312 $p)) {
+            return @{ exe=$p; args=@() }
+        }
     }
     return $null
 }
@@ -48,6 +64,9 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
     Run-Checked $python.exe ($python.args + @('-m','venv',(Join-Path $root '.venv')))
 } else {
     Write-Host 'Reusing existing .venv.'
+}
+if (-not (Test-Python312 $venvPython)) {
+    Fail 'The project .venv must use Python 3.12. Rename the existing .venv folder, then rerun setup to create a new one.'
 }
 
 Write-Host 'Installing/updating Python dependencies...'
