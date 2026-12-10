@@ -54,3 +54,20 @@ Add your own MP3 or WAV music to Midnight Club 3: DUB Edition Remix using an ISO
 - **Build ISO** — Rebuild the game archives and create a modified ISO for PCSX2. Disabled for HostFS, where music edits apply directly.
 - **Export/Import Music** — Save or restore your staged music and loading-slot selections as a ZIP.
 - **About** — View information about the tools.
+
+## About
+
+**Author: LowKey60Hz**
+
+### Third-Party Credits
+
+- **Edness (EdnessP)** — `dave.py` and `hash_build.py` for archive extraction/building, `rstm_build.py` for RSM audio building, and `strtbl.py` for string tables. [Author's tools and source links](https://ednessp.github.io/tools).
+- **Python Software Foundation and contributors** — Python runtime.
+- **The Qt Company and contributors** — Qt/PySide6 interface and multimedia.
+- **NumPy, SciPy, python-soundfile/libsndfile, and python-sounddevice/PortAudio contributors** — numerical processing, audio conversion, and playback.
+
+### Notices
+
+An independent community project for Midnight Club 3: DUB Edition Remix, not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, Sony, or the credited tool authors. Game content, music, trademarks, and third-party code remain the property of their respective owners.
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution sources and license notes. Attribution does not grant redistribution rights.
