@@ -67,7 +67,7 @@ class HostFSTests(unittest.TestCase):
 
     def test_unknown_and_incomplete_game_rejected(self):
         (self.game / 'SLUS-21355.ELF').write_bytes(b'unknown')
-        with self.assertRaisesRegex(ValueError, 'not a tested'):
+        with self.assertRaisesRegex(ValueError, 'not a recognized'):
             self.open()
         (self.game / 'SLUS-21355.ELF').write_bytes(b'fixture ELF')
         (self.game / 'assets/audio/loadscreen/18.raw').unlink()

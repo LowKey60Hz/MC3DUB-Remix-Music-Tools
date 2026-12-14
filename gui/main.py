@@ -3671,7 +3671,7 @@ class Window(QMainWindow):
         card, body = self.panel('MC3 Music Tools')
         owner = QLabel('Author: LowKey60Hz')
         owner.setStyleSheet('font-size: 16px; font-weight: 600;'); body.addWidget(owner)
-        quote = QLabel('“I just wanted to paly my own music in the game...” — LowKey60Hz')
+        quote = QLabel('"I just wanted to play my own music in the game ... " - LowKey60Hz')
         quote.setWordWrap(True); quote.setStyleSheet('font-style: italic; color: #ff6472; padding: 8px 0;')
         body.addWidget(quote); layout.addWidget(card)
         card, body = self.panel('Third-Party Credits')

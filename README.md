@@ -6,7 +6,7 @@ Add your own MP3 or WAV music to Midnight Club 3: DUB Edition Remix using an ISO
 
 - Windows, PowerShell, and an internet connection for setup.
 - Python 3.12. Setup can install it with Windows Package Manager (`winget`) and installs PySide6, NumPy, SciPy, SoundFile, and sounddevice in a local virtual environment.
-- Your own supported ISO (**Retail USA**, **VIP v1.0-C**, or **VIP v1.1-A**) or a tested HostFS folder (**base game**, **VIP v1.1-A**, or **VIP v2.0-A**). ISO workflows need enough disk space for extraction and rebuilding.
+- Your own supported ISO (**Retail USA**, **VIP v1.0-C**, or **VIP v1.1-A**) or a tested HostFS folder (**base game**, **VIP v1.1-A**, **VIP v2.0-A**, or **VIP v2.0-B**). ISO workflows need enough disk space for extraction and rebuilding.
 - [PCSX2](https://pcsx2.net/) to play your ISO or HostFS game.
 
 ## Setup Instructions
@@ -54,6 +54,10 @@ Add your own MP3 or WAV music to Midnight Club 3: DUB Edition Remix using an ISO
 - **Build ISO** — Rebuild the game archives and create a modified ISO for PCSX2. Disabled for HostFS, where music edits apply directly.
 - **Export/Import Music** — Save or restore your staged music and loading-slot selections as a ZIP.
 - **About** — View information about the tools.
+
+## HostFS warning
+
+**Applying music changes directly modifies or replaces files in the selected HostFS game folder. Keep a backup if you want to restore the original files.**
 
 ## About
 
