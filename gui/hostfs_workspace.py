@@ -12,6 +12,7 @@ PROFILES = {
     '73b7b9eb23ffa054784ee46f9b0eddaaf1bddff25e56b62ec79c223b072b44ac': 'VIP v1.1-A HostFS',
     '9399b9808da1687f4973bf121dc85f7faef3750b578ce1aebd9e6db39a3f6ff3': 'VIP v2.0-A HostFS',
     'd2bf6234e2610d107449b89a616954a9bff5a788738fb3aa4bcf44d8a409d10e': 'VIP v2.0-B HostFS',
+    '5bdf0311b6e709f55ad33a1f7944e9fb0dff0f9d5479cba5ce4478334d06b697': 'VIP v2.0-C HostFS',
 }
 GUIDANCE = 'Return to the main menu before making music changes, then re-enter free roam when finished.'
 
@@ -23,7 +24,7 @@ def inspect_hostfs(folder):
         raise ValueError('Select the HostFS game folder containing SLUS-21355.ELF and ASSETS.')
     digest = hashlib.sha256(elf.read_bytes()).hexdigest()
     if digest not in PROFILES:
-        raise ValueError('This HostFS ELF is not a recognized base, VIP v1.1-A, VIP v2.0-A, or VIP v2.0-B version.')
+        raise ValueError('This HostFS ELF is not a recognized base, VIP v1.1-A, VIP v2.0-A, VIP v2.0-B, or VIP v2.0-C version.')
     assets = folder / 'assets'
     required = ['fonts/mcstrings02.strtbl', 'fonts/mcstrings08.strtbl']
     required += [f'audio/loadscreen/{slot}.raw' for slot in range(1, 19)]
